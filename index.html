@@ -1324,23 +1324,30 @@ function drawReport() {
       ctx.fillStyle = "rgba(70,36,12,.18)"; ctx.fillRect(in1 - 6, sy0 + 2, 6, listH - 4); ctx.fillStyle = "rgba(150,40,26,.55)"; ctx.fillRect(in1 - 6, ty2 + 2, 6, th2 - 4); }
     ctx.restore(); REPORT.list = { x0: lx, x1: lx + lw, y0: sy0, y1: sy0 + listH }; } else REPORT.list = null;
   // the signal against the target
-  const sgY0 = sy0 + listH, sgY = my(sgY0);
+  const sgY0 = sy0 + listH, sgY = my(sgY0), lr = Math.round((slab || REPORT_TYPE === 1 ? 9 : 7) * TK);
+  // where a leftover row's lamps sit: between the label and the note, never over either (Chris 2026-11-16: six lamps ran into "BEST WORD ... EACH")
+  const lampRow = (r) => { const note = r.note || `${r.v} EACH`, left = in0 + RT.labW(r.k) + 24 + lr, right = in1 - RT.labW(note) - 24 - lr,
+    step = r.n > 1 ? Math.min(lr * 2 + 12, Math.max(lr * 2 + 2, (right - left) / (r.n - 1))) : 0, half = (r.n - 1) * step / 2;
+    return { note, step, lx0: Math.round(Math.min(Math.max(mid, left + half), Math.max(left + half, right - half)) - half) }; };
   if (t >= T.tot) { ctx.fillStyle = "rgba(70,36,12,.45)"; ctx.fillRect(in0, sgY0 - 1, in1 - in0, 2);
     const sv = `${S.score} / ${S.target}`, lab = "SIGNAL"; RT.lab(lab, in0, sgY, "l", C.ink);
-    if (S.over) RT.lab("OVERDRIVE!", mid, sgY, "c", (frame >> 3) & 1 ? C.redHot : C.inkRed);
+    // OVERDRIVE! keeps clear of the first leftover row's lamps: their "+N" tags rise through this row (audit 2026-12: "+10" ran over it).
+    // It goes in the free gap beside them, by the score if it fits there, else after the label, else in the middle as before.
+    if (S.over) { const odW = RT.labW("OVERDRIVE!"), r0 = S.bonus && S.bonus.rows[0]; let odx = mid;
+      if (r0 && r0.n) { const lp = lampRow(r0), tg = Math.ceil(RT.valW("+" + r0.v) / 2) + 10, a = lp.lx0 - Math.max(lr, tg), b = lp.lx0 + (r0.n - 1) * lp.step + Math.max(lr, tg);
+        const gR0 = b + 12, gR1 = in1 - RT.valW(sv) - 16, gL0 = in0 + RT.labW(lab) + 16, gL1 = a - 12;
+        if (gR1 - gR0 >= odW) odx = (gR0 + gR1) / 2; else if (gL1 - gL0 >= odW) odx = (gL0 + gL1) / 2; }
+      RT.lab("OVERDRIVE!", Math.round(odx), sgY, "c", (frame >> 3) & 1 ? C.redHot : C.inkRed); }
     else if (RT.lead) rtLead(in0 + RT.labW(lab) + 6, in1 - RT.valW(sv) - 6, sgY);
     RT.val(sv, in1, sgY, "r"); }
   // the leftovers as lamps: lit, then each goes dark in turn and pays into the night score
-  let li = 0; const lr = Math.round((slab || REPORT_TYPE === 1 ? 9 : 7) * TK), lamp = (lxp, lyp, on, flare) => {
+  let li = 0; const lamp = (lxp, lyp, on, flare) => {
     ctx.fillStyle = "#2a1406"; ctx.beginPath(); ctx.arc(lxp, lyp, lr + 2, 0, 7); ctx.fill(); ctx.strokeStyle = "#a8742c"; ctx.lineWidth = 2; ctx.stroke();
     if (on || flare > 0) { ctx.save(); ctx.globalCompositeOperation = "lighter"; bloom(lxp, lyp, lr * 3.2, "255,170,60", on ? .55 : flare * .9); ctx.restore();
       ctx.fillStyle = on ? "#ffb040" : `rgba(255,240,200,${flare})`; ctx.beginPath(); ctx.arc(lxp, lyp, lr, 0, 7); ctx.fill(); ctx.fillStyle = "rgba(255,248,220,.85)"; ctx.beginPath(); ctx.arc(lxp - lr * .3, lyp - lr * .35, lr * .35, 0, 7); ctx.fill(); }
     else { ctx.fillStyle = "#3a2410"; ctx.beginPath(); ctx.arc(lxp, lyp, lr, 0, 7); ctx.fill(); } };
   (S.bonus ? S.bonus.rows : []).forEach((r, ri) => { const y0 = sgY0 + (ri + 1) * lh, yy = my(y0); if (t < T.tot) return;
-    const note = r.note || `${r.v} EACH`; RT.lab(r.k, in0, yy, "l", C.ink); RT.lab(note, in1, yy, "r", C.inkSoft);
-    // the lamps sit between the label and the note, never over either (Chris 2026-11-16: six lamps ran into "BEST WORD ... EACH")
-    const left = in0 + RT.labW(r.k) + 24 + lr, right = in1 - RT.labW(note) - 24 - lr, step = r.n > 1 ? Math.min(lr * 2 + 12, Math.max(lr * 2 + 2, (right - left) / (r.n - 1))) : 0,
-      half = (r.n - 1) * step / 2, lx0 = Math.round(Math.min(Math.max(mid, left + half), Math.max(left + half, right - half)) - half);
+    const { note, step, lx0 } = lampRow(r); RT.lab(r.k, in0, yy, "l", C.ink); RT.lab(note, in1, yy, "r", C.inkSoft);
     for (let k = 0; k < r.n; k++, li++) { const d = T.ld[li], on = t < d, age = t - d, px2 = lx0 + k * step;
       lamp(px2, yy, on, on ? 0 : Math.max(0, 1 - age / 14));
       if (!on && age < 26) { const u = age / 26; ctx.save(); ctx.globalAlpha = 1 - u; RT.val("+" + r.v, px2, yy - lr - 10 - Math.round(u * 22), "c"); ctx.restore(); } } });

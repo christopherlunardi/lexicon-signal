@@ -284,7 +284,8 @@ the same batch.
 - Night report (2026-11-13, redone several times with Chris; phase "report", drawReport, reportTimes): a parchment sheet, NIGHT N
   CLEARED on a brass nameplate on its top edge. The words fold into one line (N WORDS, BEST word +pts, a SHOW (Y) chip) that opens into
   its own scrolling list (Y, C/R, or tap the line; up/down, wheel or drag scroll; a thumb shows when it runs past what fits). Then
-  SIGNAL score / target (OVERDRIVE! in red), then the leftovers as lit lamps (WORDS LEFT, RETUNE LEFT, "N EACH"): one by one each goes
+  SIGNAL score / target (OVERDRIVE! in red, put in the free gap beside the first leftover row's lamps so their rising "+N" tags never
+  cross it: lampRow() gives the lamps' places to both), then the leftovers as lit lamps (WORDS LEFT, RETUNE LEFT, "N EACH"): one by one each goes
   dark, a "+N" rises and the NIGHT SCORE (the sheet's lit counter) counts up. Then the night score flies down into the run score's
   rolling drums in the room's corner (drawn over the sheet during the report), which roll up. Each lamp paying in plays
   Sound.lampPay(i) (a switch click and a bell that climbs lamp by lamp). The night score sits on a full lit-dot screen (dotScreen,
