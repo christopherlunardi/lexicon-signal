@@ -172,7 +172,7 @@ body.padmode #screenWrap,body.inapp #screenWrap{position:fixed;top:0;right:0;bot
 
 <script src="words.js"></script>
 <script src="studio.js"></script>
-<script>window.LEX_BUILD = 277;</script><script>
+<script>window.LEX_BUILD = 278;</script><script>
 (() => {
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -1324,23 +1324,30 @@ function drawReport() {
       ctx.fillStyle = "rgba(70,36,12,.18)"; ctx.fillRect(in1 - 6, sy0 + 2, 6, listH - 4); ctx.fillStyle = "rgba(150,40,26,.55)"; ctx.fillRect(in1 - 6, ty2 + 2, 6, th2 - 4); }
     ctx.restore(); REPORT.list = { x0: lx, x1: lx + lw, y0: sy0, y1: sy0 + listH }; } else REPORT.list = null;
   // the signal against the target
-  const sgY0 = sy0 + listH, sgY = my(sgY0);
+  const sgY0 = sy0 + listH, sgY = my(sgY0), lr = Math.round((slab || REPORT_TYPE === 1 ? 9 : 7) * TK);
+  // where a leftover row's lamps sit: between the label and the note, never over either (Chris 2026-11-16: six lamps ran into "BEST WORD ... EACH")
+  const lampRow = (r) => { const note = r.note || `${r.v} EACH`, left = in0 + RT.labW(r.k) + 24 + lr, right = in1 - RT.labW(note) - 24 - lr,
+    step = r.n > 1 ? Math.min(lr * 2 + 12, Math.max(lr * 2 + 2, (right - left) / (r.n - 1))) : 0, half = (r.n - 1) * step / 2;
+    return { note, step, lx0: Math.round(Math.min(Math.max(mid, left + half), Math.max(left + half, right - half)) - half) }; };
   if (t >= T.tot) { ctx.fillStyle = "rgba(70,36,12,.45)"; ctx.fillRect(in0, sgY0 - 1, in1 - in0, 2);
     const sv = `${S.score} / ${S.target}`, lab = "SIGNAL"; RT.lab(lab, in0, sgY, "l", C.ink);
-    if (S.over) RT.lab("OVERDRIVE!", mid, sgY, "c", (frame >> 3) & 1 ? C.redHot : C.inkRed);
+    // OVERDRIVE! keeps clear of the first leftover row's lamps: their "+N" tags rise through this row (audit 2026-12: "+10" ran over it).
+    // It goes in the free gap beside them, by the score if it fits there, else after the label, else in the middle as before.
+    if (S.over) { const odW = RT.labW("OVERDRIVE!"), r0 = S.bonus && S.bonus.rows[0]; let odx = mid;
+      if (r0 && r0.n) { const lp = lampRow(r0), tg = Math.ceil(RT.valW("+" + r0.v) / 2) + 10, a = lp.lx0 - Math.max(lr, tg), b = lp.lx0 + (r0.n - 1) * lp.step + Math.max(lr, tg);
+        const gR0 = b + 12, gR1 = in1 - RT.valW(sv) - 16, gL0 = in0 + RT.labW(lab) + 16, gL1 = a - 12;
+        if (gR1 - gR0 >= odW) odx = (gR0 + gR1) / 2; else if (gL1 - gL0 >= odW) odx = (gL0 + gL1) / 2; }
+      RT.lab("OVERDRIVE!", Math.round(odx), sgY, "c", (frame >> 3) & 1 ? C.redHot : C.inkRed); }
     else if (RT.lead) rtLead(in0 + RT.labW(lab) + 6, in1 - RT.valW(sv) - 6, sgY);
     RT.val(sv, in1, sgY, "r"); }
   // the leftovers as lamps: lit, then each goes dark in turn and pays into the night score
-  let li = 0; const lr = Math.round((slab || REPORT_TYPE === 1 ? 9 : 7) * TK), lamp = (lxp, lyp, on, flare) => {
+  let li = 0; const lamp = (lxp, lyp, on, flare) => {
     ctx.fillStyle = "#2a1406"; ctx.beginPath(); ctx.arc(lxp, lyp, lr + 2, 0, 7); ctx.fill(); ctx.strokeStyle = "#a8742c"; ctx.lineWidth = 2; ctx.stroke();
     if (on || flare > 0) { ctx.save(); ctx.globalCompositeOperation = "lighter"; bloom(lxp, lyp, lr * 3.2, "255,170,60", on ? .55 : flare * .9); ctx.restore();
       ctx.fillStyle = on ? "#ffb040" : `rgba(255,240,200,${flare})`; ctx.beginPath(); ctx.arc(lxp, lyp, lr, 0, 7); ctx.fill(); ctx.fillStyle = "rgba(255,248,220,.85)"; ctx.beginPath(); ctx.arc(lxp - lr * .3, lyp - lr * .35, lr * .35, 0, 7); ctx.fill(); }
     else { ctx.fillStyle = "#3a2410"; ctx.beginPath(); ctx.arc(lxp, lyp, lr, 0, 7); ctx.fill(); } };
   (S.bonus ? S.bonus.rows : []).forEach((r, ri) => { const y0 = sgY0 + (ri + 1) * lh, yy = my(y0); if (t < T.tot) return;
-    const note = r.note || `${r.v} EACH`; RT.lab(r.k, in0, yy, "l", C.ink); RT.lab(note, in1, yy, "r", C.inkSoft);
-    // the lamps sit between the label and the note, never over either (Chris 2026-11-16: six lamps ran into "BEST WORD ... EACH")
-    const left = in0 + RT.labW(r.k) + 24 + lr, right = in1 - RT.labW(note) - 24 - lr, step = r.n > 1 ? Math.min(lr * 2 + 12, Math.max(lr * 2 + 2, (right - left) / (r.n - 1))) : 0,
-      half = (r.n - 1) * step / 2, lx0 = Math.round(Math.min(Math.max(mid, left + half), Math.max(left + half, right - half)) - half);
+    const { note, step, lx0 } = lampRow(r); RT.lab(r.k, in0, yy, "l", C.ink); RT.lab(note, in1, yy, "r", C.inkSoft);
     for (let k = 0; k < r.n; k++, li++) { const d = T.ld[li], on = t < d, age = t - d, px2 = lx0 + k * step;
       lamp(px2, yy, on, on ? 0 : Math.max(0, 1 - age / 14));
       if (!on && age < 26) { const u = age / 26; ctx.save(); ctx.globalAlpha = 1 - u; RT.val("+" + r.v, px2, yy - lr - 10 - Math.round(u * 22), "c"); ctx.restore(); } } });
@@ -4223,9 +4230,10 @@ function lfViz(v, x, y, w, h) { if (!v) return; const [k, d, ends] = v;
   if (k === "cols") { const n = d.length, mx = Math.max(1, ...d), cw = w / n, gap = Math.max(2, Math.round(cw * .25)); d.forEach((val, i) => { const bh = Math.max(2, Math.round((h - 2) * val / mx)), last = !ends && i === n - 1, top = ends && val === mx;
       ctx.fillStyle = last || top ? MP.red : MP.ink; ctx.globalAlpha = last || top ? .9 : .55; ctx.fillRect(Math.round(x + i * cw + gap / 2), y + h - bh, Math.max(2, Math.round(cw - gap)), bh); }); ctx.globalAlpha = 1; ctx.fillStyle = MP.rule; ctx.fillRect(x, y + h, w, 1); return; }
   if (k === "bars") { const mx = Math.max(1, ...d.map(z => z[0])), bh = Math.max(4, Math.floor(h / 3) - 4); d.forEach(([val, hot], i) => { ctx.fillStyle = hot ? MP.red : MP.ink; ctx.globalAlpha = hot ? .9 : .45; ctx.fillRect(x, y + i * (bh + 4), Math.max(3, Math.round(w * val / mx)), bh); }); ctx.globalAlpha = 1; return; }
-  if (k === "keys") { const s = Math.min(h, Math.floor(w / Math.max(4, d.length)) - 4), gh2 = glyphCv("ink", "N", MP.ink).height; if (s < 12) return;
-    [...d.toUpperCase()].forEach((ch, i) => { const kx = x + i * (s + 4); if (kx + s > x + w) return; ctx.fillStyle = MP.paper; ctx.fillRect(kx, y + h - s, s, s); ctx.strokeStyle = MP.ink; ctx.lineWidth = 2; ctx.strokeRect(kx + 1, y + h - s + 1, s - 2, s - 2);
-      ftext(ch, kx + s / 2, y + h - s / 2 - gh2 / 2, "ink", MP.ink, "c"); }); } }
+  if (k === "keys") { const n = Math.max(4, d.length), g = Math.round(4 * TK), s = Math.min(h, Math.floor((w + g) / n) - g); if (s < 12) return;   /* (tiles fill the card's width, each letter the key lettering scaled to about half the tile: they were tiny on phones, audit 2026-11-24) */
+    const gk = glyphCv("key", "N", MP.ink).height, sc = Math.max(.5, Math.floor(s * .5 / gk * 4) / 4);
+    [...d.toUpperCase()].forEach((ch, i) => { const kx = x + i * (s + g); if (kx + s > x + w) return; ctx.fillStyle = MP.paper; ctx.fillRect(kx, y + h - s, s, s); ctx.strokeStyle = MP.ink; ctx.lineWidth = 2; ctx.strokeRect(kx + 1, y + h - s + 1, s - 2, s - 2);
+      ctx.save(); ctx.translate(kx + s / 2, y + h - s / 2 - gk * sc / 2); ctx.scale(sc, sc); ftext(ch, 0, 0, "key", MP.ink, "c"); ctx.restore(); }); } }
 // big lettering that fits its room: the "key" letters at up to sz times, smaller if they'd run over
 function lfBig(s, x, y, maxW, sz, col, al) { const tw = textW(s, "key"), k = Math.max(.5, Math.min(sz, maxW / tw)); ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ftext(s, 0, 0, "key", col, al || "l"); ctx.restore(); return k; }
 // the selection frame (pulsing red, like a lit key) and the "open" arrow
@@ -4262,8 +4270,10 @@ function lfLay(b, w, add, items, lh, gh, kh) { const k = b[0], row = () => items
       MAN.hits.push({ x0: X - 8, x1: X + w + 8, y0: Y, y1: Y + h, go: () => lfGo(idxB), scroll: true }); }, 22);
     return true; }
   if (k === "lfcards") { const C = b[1], rowStyle = LOGFRONT === 3, cols = rowStyle ? 1 : w >= 900 && BK === "ink" ? 3 : 2, gap = Math.round(18 * TK), cw0 = Math.floor((w - gap * (cols - 1)) / cols);
-    const vh = Math.round(lh * 1.6), ch = rowStyle ? Math.max(kh * 1.5, lh * 2) + 2 * pad : pad + lh + 8 + kh * 2 + 8 + lh + 10 + vh + pad;
-    for (let i = 0; i < C.length; i += cols) { const y0 = add.y(), r0 = row(), cards = C.slice(i, i + cols), cw = cards.length < cols ? Math.floor((w - gap * (cards.length - 1)) / cards.length) : cw0;   /* (a lone last card fills its row, audit 2026-11-24) */
+    const vh = Math.round(lh * 2.2), ch = rowStyle ? Math.max(kh * 1.5, lh * 2) + 2 * pad : pad + lh + 8 + kh * 2 + 8 + lh + 10 + vh + pad;
+    const rows = []; if (cols === 2) { let pair = [], held = []; C.forEach(c => { if (c.viz && c.viz[0] === "keys") held.push([c]); else { pair.push(c); if (pair.length === 2) { rows.push(pair, ...held); pair = []; held = []; } } }); if (pair.length) rows.push(pair); rows.push(...held); }
+    else for (let i = 0; i < C.length; i += cols) rows.push(C.slice(i, i + cols));   /* (two columns: a card whose word is spelled in tiles gets a row of its own, so the tiles can be big enough to read on phones and handhelds, audit 2026-11-24) */
+    for (const cards of rows) { const y0 = add.y(), r0 = row(), cw = cards.length < cols ? Math.floor((w - gap * (cards.length - 1)) / cards.length) : cw0;   /* (a lone last card fills its row, audit 2026-11-24) */
       cards.forEach((c, j) => items.push({ y: y0, h: ch, x: j * (cw + gap), w: cw, row: r0, go: () => manGo(c.sec, -1) }));
       const idx0 = items.length - cards.length;
       add(ch, (X, Y) => cards.forEach((c, j) => { const x = X + j * (cw + gap), on = MAN.fsel === idx0 + j, ink = c.dim ? MP.soft : MP.ink;
@@ -4937,17 +4947,18 @@ function crtCollapse(p, t) { const cv0 = ctx.canvas, w = cv0.width, h = cv0.heig
   else { const a = Math.max(0, 1 - (t - 125) / 40); if (a > 0) { ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = `rgba(255,250,240,${a})`; ctx.beginPath(); ctx.arc(w / 2, h / 2, 3 + 3 * a, 0, 7); ctx.fill(); } }
   ctx.restore(); }
 
-// the game over screen: the run's numbers, then NEW RUN or MAIN MENU (nothing takes a press until the numbers are in)
+// the game over screen: the run's numbers, then NEW RUN, LOGBOOK or QUIT TO TITLE (nothing takes a press until the numbers are in)
 const OVER_READY = 60;
 function overStats() { return [["NIGHTS CLEARED", String(S.night - 1)], ["WORDS SENT", String(S.sent || 0)], ["BEST WORD", S.best.word ? `${S.best.word.toUpperCase()} +${fmtNum(S.best.pts)}` : "-"], ["LONGEST WORD", S.longest ? S.longest.toUpperCase() : "-"]]; }
-// NEW RUN, LOGBOOK (opens on its front page like everywhere else, Chris 2026-11-23) or MAIN MENU (Chris 2026-11-18: the board from here too; 2026-11-23 the logbook)
+// NEW RUN, LOGBOOK (opens on its front page like everywhere else, Chris 2026-11-23) or QUIT TO TITLE (the same words as the pause menu, 2026-12-06; Chris 2026-11-18: the board from here too; 2026-11-23 the logbook)
+// (2026-12-06: plates 130 wide and the label kept clear of the rivets, so QUIT TO TITLE fits)
 function overChoose() { if (overT2 < OVER_READY) { overT2 = OVER_READY; return; } if (overSel === 1) return manOpen("over", "log"); beaconKill = 0; if (overSel === 0) start(); else overToTitle(); }
-function overButtons(cx, y) { const labs = ["NEW RUN", "LOGBOOK", "MAIN MENU"], gap = 10, bw = Math.min(110, Math.floor((W - 24 - gap * 2) / 3)), bh = 22, x0 = Math.round(cx - (bw * 3 + gap * 2) / 2), ready = overT2 >= OVER_READY;
+function overButtons(cx, y) { const labs = ["NEW RUN", "LOGBOOK", "QUIT TO TITLE"], gap = 10, bw = Math.min(130, Math.floor((W - 24 - gap * 2) / 3)), bh = 22, x0 = Math.round(cx - (bw * 3 + gap * 2) / 2), ready = overT2 >= OVER_READY;
   OVERUI = labs.map((lab, i) => { const b = { x: x0 + i * (bw + gap), y, w: bw, h: bh }, on = ready && overSel === i;
     ctx.save(); if (!ready) ctx.globalAlpha = .4;
     if (on) { ctx.save(); ctx.globalCompositeOperation = "lighter"; bloom(FX(b.x + bw / 2), FX(b.y + bh / 2), FX(bw) * .6, "255,170,70", .35); ctx.restore(); }
     ctx.drawImage(pushPlateCv(bw, on, frame), FX(b.x), FX(b.y), FX(bw), FX(bh));
-    const sc = Math.min(1, (FX(bw) - 16) / textW(lab, "ink")); ctx.translate(FX(b.x + bw / 2), 0); ctx.scale(sc, 1); ctx.translate(-FX(b.x + bw / 2), 0);
+    const sc = Math.min(1, (FX(bw) - 48) / textW(lab, "ink")); ctx.translate(FX(b.x + bw / 2), 0); ctx.scale(sc, 1); ctx.translate(-FX(b.x + bw / 2), 0);
     ftext(lab, FX(b.x + bw / 2), FX(b.y) + Math.round((FX(bh) - 14 * TK) / 2) - 2, "ink", on ? "#3a1806" : C.ink, "c", { under: C.brassHi, uy: 2 }); ctx.restore(); return b; });
   if (ready) ftext(TAPW() ? "TAP ONE" : btn("LEFT / RIGHT   {A} CHOOSE"), FX(cx), FX(y + bh) + 8, "ink", C.gold, "c", { outline: C.dark }); }
 function overIcons(cx, y, h) { const sl = partSlots().filter(e => e.id && (e.n || PART[e.id].key)), box = h, gap = Math.round(22 * TK),   /* (room for the LV2 / x3 tags: they ran into each other, audit 2026-11-24) */ tw = sl.length * box + (sl.length - 1) * gap; let x = cx - tw / 2;
