@@ -7,3 +7,6 @@ workshop/studio.js
 android/app/build/
 android/.gradle/
 android/app/src/main/assets/
+
+# stray screenshots at the repo root (keep test shots in /tmp or workshop/img/)
+/*.png
