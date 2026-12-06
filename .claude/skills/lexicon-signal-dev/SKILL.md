@@ -782,6 +782,9 @@ the same batch.
   (lfBlocks / lfLay: lftitle, lfstamp, lfchart, lfboard, lfpodium, lfcards, lfall), contents = -2; selectable spots are the layout's
   items (row, x, w; lfNav moves, lfGo opens; MAN.fsel), MAN.via says where B goes back to. #...-bookdemo fills a made-up logbook in
   memory (never saved) for Workshop pictures and play links. Fixed: the contents' first line scrolls back to the very top.
+  Front page cards (2026-12-06, audit leftover: tiles too small on phones): with two columns (phones, handhelds) a card that spells
+  its word in tiles (best, most sent, longest) gets a row of its own; the tiles fill the card's width (capped at the picture's height)
+  and each letter is the key lettering scaled to about half a tile (lfViz "keys").
 - Every release: after pushing, check the GitHub site really deployed (`gh run list --workflow pages.yml -L 1`, wait with
   `gh run watch <id> --exit-status`); if it failed, `gh run rerun <id>`. On 2026-11-23 three deploys failed silently ("No artifacts
   named github-pages"), so the Retroid app sat on build 260 while the phone link had 262. pages.yml now retries the deploy once.
