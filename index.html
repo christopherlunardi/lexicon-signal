@@ -4230,9 +4230,10 @@ function lfViz(v, x, y, w, h) { if (!v) return; const [k, d, ends] = v;
   if (k === "cols") { const n = d.length, mx = Math.max(1, ...d), cw = w / n, gap = Math.max(2, Math.round(cw * .25)); d.forEach((val, i) => { const bh = Math.max(2, Math.round((h - 2) * val / mx)), last = !ends && i === n - 1, top = ends && val === mx;
       ctx.fillStyle = last || top ? MP.red : MP.ink; ctx.globalAlpha = last || top ? .9 : .55; ctx.fillRect(Math.round(x + i * cw + gap / 2), y + h - bh, Math.max(2, Math.round(cw - gap)), bh); }); ctx.globalAlpha = 1; ctx.fillStyle = MP.rule; ctx.fillRect(x, y + h, w, 1); return; }
   if (k === "bars") { const mx = Math.max(1, ...d.map(z => z[0])), bh = Math.max(4, Math.floor(h / 3) - 4); d.forEach(([val, hot], i) => { ctx.fillStyle = hot ? MP.red : MP.ink; ctx.globalAlpha = hot ? .9 : .45; ctx.fillRect(x, y + i * (bh + 4), Math.max(3, Math.round(w * val / mx)), bh); }); ctx.globalAlpha = 1; return; }
-  if (k === "keys") { const s = Math.min(h, Math.floor(w / Math.max(4, d.length)) - 4), gh2 = glyphCv("ink", "N", MP.ink).height; if (s < 12) return;
-    [...d.toUpperCase()].forEach((ch, i) => { const kx = x + i * (s + 4); if (kx + s > x + w) return; ctx.fillStyle = MP.paper; ctx.fillRect(kx, y + h - s, s, s); ctx.strokeStyle = MP.ink; ctx.lineWidth = 2; ctx.strokeRect(kx + 1, y + h - s + 1, s - 2, s - 2);
-      ftext(ch, kx + s / 2, y + h - s / 2 - gh2 / 2, "ink", MP.ink, "c"); }); } }
+  if (k === "keys") { const n = Math.max(4, d.length), g = Math.round(4 * TK), s = Math.min(h, Math.floor((w + g) / n) - g); if (s < 12) return;   /* (tiles fill the card's width, each letter the key lettering scaled to about half the tile: they were tiny on phones, audit 2026-11-24) */
+    const gk = glyphCv("key", "N", MP.ink).height, sc = Math.max(.5, Math.floor(s * .5 / gk * 4) / 4);
+    [...d.toUpperCase()].forEach((ch, i) => { const kx = x + i * (s + g); if (kx + s > x + w) return; ctx.fillStyle = MP.paper; ctx.fillRect(kx, y + h - s, s, s); ctx.strokeStyle = MP.ink; ctx.lineWidth = 2; ctx.strokeRect(kx + 1, y + h - s + 1, s - 2, s - 2);
+      ctx.save(); ctx.translate(kx + s / 2, y + h - s / 2 - gk * sc / 2); ctx.scale(sc, sc); ftext(ch, 0, 0, "key", MP.ink, "c"); ctx.restore(); }); } }
 // big lettering that fits its room: the "key" letters at up to sz times, smaller if they'd run over
 function lfBig(s, x, y, maxW, sz, col, al) { const tw = textW(s, "key"), k = Math.max(.5, Math.min(sz, maxW / tw)); ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ftext(s, 0, 0, "key", col, al || "l"); ctx.restore(); return k; }
 // the selection frame (pulsing red, like a lit key) and the "open" arrow
@@ -4269,8 +4270,10 @@ function lfLay(b, w, add, items, lh, gh, kh) { const k = b[0], row = () => items
       MAN.hits.push({ x0: X - 8, x1: X + w + 8, y0: Y, y1: Y + h, go: () => lfGo(idxB), scroll: true }); }, 22);
     return true; }
   if (k === "lfcards") { const C = b[1], rowStyle = LOGFRONT === 3, cols = rowStyle ? 1 : w >= 900 && BK === "ink" ? 3 : 2, gap = Math.round(18 * TK), cw0 = Math.floor((w - gap * (cols - 1)) / cols);
-    const vh = Math.round(lh * 1.6), ch = rowStyle ? Math.max(kh * 1.5, lh * 2) + 2 * pad : pad + lh + 8 + kh * 2 + 8 + lh + 10 + vh + pad;
-    for (let i = 0; i < C.length; i += cols) { const y0 = add.y(), r0 = row(), cards = C.slice(i, i + cols), cw = cards.length < cols ? Math.floor((w - gap * (cards.length - 1)) / cards.length) : cw0;   /* (a lone last card fills its row, audit 2026-11-24) */
+    const vh = Math.round(lh * 2.2), ch = rowStyle ? Math.max(kh * 1.5, lh * 2) + 2 * pad : pad + lh + 8 + kh * 2 + 8 + lh + 10 + vh + pad;
+    const rows = []; if (cols === 2) { let pair = [], held = []; C.forEach(c => { if (c.viz && c.viz[0] === "keys") held.push([c]); else { pair.push(c); if (pair.length === 2) { rows.push(pair, ...held); pair = []; held = []; } } }); if (pair.length) rows.push(pair); rows.push(...held); }
+    else for (let i = 0; i < C.length; i += cols) rows.push(C.slice(i, i + cols));   /* (two columns: a card whose word is spelled in tiles gets a row of its own, so the tiles can be big enough to read on phones and handhelds, audit 2026-11-24) */
+    for (const cards of rows) { const y0 = add.y(), r0 = row(), cw = cards.length < cols ? Math.floor((w - gap * (cards.length - 1)) / cards.length) : cw0;   /* (a lone last card fills its row, audit 2026-11-24) */
       cards.forEach((c, j) => items.push({ y: y0, h: ch, x: j * (cw + gap), w: cw, row: r0, go: () => manGo(c.sec, -1) }));
       const idx0 = items.length - cards.length;
       add(ch, (X, Y) => cards.forEach((c, j) => { const x = X + j * (cw + gap), on = MAN.fsel === idx0 + j, ink = c.dim ? MP.soft : MP.ink;
