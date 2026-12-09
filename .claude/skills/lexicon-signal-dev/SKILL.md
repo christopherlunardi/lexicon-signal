@@ -236,7 +236,7 @@ the same batch.
 - KEYS (Chris 2026-11-15): red, gold and tap are keys (`key:true` in PARTS; Red Lamp and Red Heat are gone, folded into the red key).
   A key stacks like a part, but each copy is the next level on its ladder (KEY_LADDER, then KEY_MORE; keyStep(id, lv)):
   red: start x2 (on the glass from the start, in key slot 1 at level 0) / L1 x3 / L2 +5 signal / L3 a second red key / L4 x4 / +1x each
-  (redX, redSig, redN); gold: L1 a gold key / L2 its letter worth 3 / L3 a second gold key / +2 signal each (goldN, goldSig);
+  (redX, redSig, redN); a word through both red keys pays each one's signal and multiplier (redMul: x3 x3 = x9; Chris 2026-12-09, was once); gold: L1 a gold key / L2 its letter worth 3 / L3 a second gold key / +2 signal each (goldN, goldSig);
   tap: L1 charges / L2 charges twice as fast / L3 pays its charge twice / faster (tapAdd, tapPay; sc.charge is what S.tap becomes).
   Picker card for a key: "NEW KEY" or "KEY: LEVEL n" and the next level's line (partDesc); the slot's inspect card lists every level
   (keyNow). Keys come up in the picker with KEY_ODDS .25 + KEY_ODDS_UP .15 per night in a row without one (S.keyDry, bad-luck
