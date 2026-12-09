@@ -94,13 +94,13 @@ function retuneKeep(S) { const keep = S.req && !S.req.done ? S.grid.map(t => S.r
 function scoreOf(S, p, word) { const tiles = p.map(i => S.grid[i]), len = word.length, used = maxWords(S) - S.words, reds = tiles.filter(t => t.hot).length, h = (id) => has(S, id);
   let signal = 2 + tiles.reduce((s, t) => s + VALUES[t.ch], 0);
   signal += +(process.env.TREB || 5) * h("treble") * tiles.filter(t => VALUES[t.ch] >= 3).length + h("vowel") * tiles.filter(t => VOWELS.has(t.ch)).length;
-  if (reds) signal += redSig(S); signal += goldSig(S) * tiles.filter(t => t.wild).length;
+  signal += redSig(S) * reds + goldSig(S) * tiles.filter(t => t.wild).length;
   const boost = Math.max(1, len - 2) + h("amp") + (h("knob") ? S.retunes : 0) + h("meter") * Math.min(+(process.env.MCAP || 99), Math.floor((S.nwc || 0) / +(process.env.MDIV || 2))); let mult = 1;
   if (h("coil") && len >= 5) mult *= 1.5 + h("coil") / 2;   // x2, x2.5, x3...
   if (h("short") && len <= 4) mult *= 1 + h("short");     // x2, x3...
   if (h("echo") && used === 0) mult *= 2 + h("echo");      // first word x3, x4...
   if (h("owl") && S.words === 1) mult *= 1 + 2 * h("owl"); // last word x3, x5, x7...
-  if (reds) mult *= redX(S);
+  if (reds) mult *= Math.pow(redX(S), reds);   // every red key in the word pays (the game, 2026-12-09)
   if (tiles.some(t => t.blue)) mult *= 2 + iceN(S) * (lv(S, "blue") >= 3 ? 2 : 1);
   let rx = 1; if (reqMet(S, p, word)) rx = S.req.kind ? REQ_PAY[S.req.kind] + +(process.env.RXH || 2) * Math.max(0, has(S, "hat") - 1) : +(process.env.RX0 || 4) + +(process.env.RXS || 2) * (S.reqN || 0) + +(process.env.RXH || 2) * Math.max(0, has(S, "hat") - 1);   // x3, x4, x5... through the run
   const tap = has(S, "tap") && p.includes(12) ? ((S.tap || 0) + tapAdd(S, len)) * tapPay(S) : 0;
