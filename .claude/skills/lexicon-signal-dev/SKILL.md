@@ -837,3 +837,11 @@ the same batch.
 - Room light on wide screens (Chris 2026-11-25): the lamp's pool sits at the right edge; the edge darkening (buildRoom's v and the
   finish overlay's FIN.vig) is lifted where the lamp reaches, so the light builds to the right edge instead of going bright, then dark
   (it read as light from nowhere on the RP6). A visible lamp source may come later.
+- 2026-12-31 (Chris: "there should be saving, continue or restart"): the run saves itself (lexsig.save; runKeep / runTick / runResume,
+  above newRun). Written whenever the run settles (keys at rest, nothing in flight), from the first sent word on; phases play, report,
+  shop, upgrade (swap and melt resume at the picker). With one saved the title says CONTINUE | NEW RUN (asks SURE?) | HELP | LOGBOOK
+  (HELP is HOW TO PLAY: four plates are too tight for the long words); the pause menu's last line is SAVE AND QUIT. A loss or a new run
+  clears it (runForget), and the last lamp going out does too, so quitting can't undo a loss. A run left still counts as it stands
+  (the 2026-11-23 rule); continuing opens the same run id, so its line in the top ten, logbook and play data grows: any code that
+  records a run must replace by id, never add. New run state goes on S as plain data (it's saved whole); state kept outside S, or
+  counted in `frame`s, must be set again in runResume. #test-save[-step] is the only play test page that writes the save.

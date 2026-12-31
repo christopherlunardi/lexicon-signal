@@ -776,7 +776,7 @@ function drawAsk() { manSize(); ASK.hits = []; const lh = MLH(), kh = glyphCv("k
    nothing counts twice. A run that ends gets its line. On start, runs still in the play log are caught up: the first time, that
    fills the book from the runs already played; after that, it closes runs left halfway (the page was shut mid-run). How to Play's
    demo never reaches the play log, and the test pages (#test-...) don't write to the book. ---- */
-const BOOK_OFF = /^#test-(?!book)/.test(location.hash);   // (#test-book... pages do write, to test the logbook)
+const BOOK_OFF = /^#test-(?!book|save)/.test(location.hash);   // (#test-book... and #test-save... pages do write, to test them)
 let BOOK = { v: 1, w: {}, runs: [], cnt: {}, secs: 0 }, bookVer = 0;
 const BOOK_DEMO = /bookdemo/.test(location.hash);   // (declared here, before anything saves the book: build 269 saved before it existed and stopped the game at start)
 try { const b = JSON.parse(localStorage.getItem("lexsig.book") || "null"); if (b && b.v === 1 && b.w && typeof b.w === "object" && Array.isArray(b.runs)) { BOOK = Object.assign({ cnt: {}, secs: 0 }, b); BOOK.runs = BOOK.runs.filter(x => x && typeof x === "object"); for (const k in BOOK.w) if (!Array.isArray(BOOK.w[k])) delete BOOK.w[k]; } } catch (e) {}
@@ -787,8 +787,10 @@ function bookSync(r, done) { if (!r || !r.id || BOOK_OFF) return; const ws = r.w
     if (e) { e[0]++; if ((x.p || 0) > e[1] || ((x.p || 0) === e[1] && (!e[3] || e[3].old))) { e[1] = x.p || 0; e[3] = br; } } else BOOK.w[w] = [1, x.p || 0, r.at || Date.now(), br];
     BOOK.secs += Math.min(120, Math.max(0, x.s || 0)); ch = true; }   // (time per word capped at two minutes: a phone left on the table isn't play)
   if (ws.length > c) { BOOK.cnt[r.id] = ws.length; ch = true; }
-  if (done && !BOOK.runs.some(x => x.id === r.id) && ws.length && (r.end === "lost" || (r.reached || 1) > 1)) { const best = ws.reduce((a, x) => (x.p || 0) > (a.p || 0) ? x : a, ws[0]);
-    BOOK.runs.push({ id: r.id, at: r.at || Date.now(), t: r.total || 0, r: r.reached || 1, bw: best.w || "", bp: best.p || 0, nw: ws.length,
+  const was = done ? BOOK.runs.find(x => x.id === r.id) : null;   // (a continued run already has its line: the line grows)
+  if (done && (!was || was.nw !== ws.length || was.t < (r.total || 0) || was.end !== (r.end || "left")) && ws.length && (r.end === "lost" || (r.reached || 1) > 1)) { const best = ws.reduce((a, x) => (x.p || 0) > (a.p || 0) ? x : a, ws[0]);
+    if (was) BOOK.runs.splice(BOOK.runs.indexOf(was), 1);
+    BOOK.runs.push({ id: r.id, at: r.at || Date.now(), t: Math.max(r.total || 0, was ? was.t : 0), r: r.reached || 1, bw: best.w || "", bp: best.p || 0, nw: ws.length,
       ov: (r.nights || []).filter(n => n.over).length, end: r.end || "left", parts: [...new Set(r.parts || (r.now && r.now.parts) || [])] });
     BOOK.runs.sort((a, b) => a.at - b.at); ch = true; }
   if (ch) bookSave(); }
@@ -799,7 +801,8 @@ try { const n = BOOK.runs.length; BOOK.runs = BOOK.runs.filter(x => x.end === "l
 // isn't looked at again (audit 2026-11-24: the Logbook counted such a run but the top ten never had it)
 try { const rs = JSON.parse(localStorage.getItem("lexsig.runs") || "[]"); let ch = false;
   if (Array.isArray(rs)) { const top = loadScores(); rs.forEach(r => { if (!r || !r.id || r.end) return; r.end = "left"; ch = true;
-      if ((r.reached || 1) > 1 && (r.total || 0) > 0 && !top.some(x => x.id === r.id)) { const ws = r.words || [], b = ws.reduce((a, x) => (x.p || 0) > (a.p || 0) ? x : a, ws[0] || {});
+      const old = top.findIndex(x => x.id === r.id);   // (left once before, continued, left again: its line moves up)
+      if ((r.reached || 1) > 1 && (r.total || 0) > (old >= 0 ? top[old].s : 0)) { if (old >= 0) top.splice(old, 1); const ws = r.words || [], b = ws.reduce((a, x) => (x.p || 0) > (a.p || 0) ? x : a, ws[0] || {});
         top.push({ s: r.total, n: (r.reached || 1) - 1, w: b.w || "", p: b.p || 0, d: r.at || Date.now(), id: r.id }); } });
     if (ch) { top.sort((x, y) => y.s - x.s || y.n - x.n); localStorage.setItem("lexsig.scores", JSON.stringify(top.slice(0, 10))); localStorage.setItem("lexsig.runs", JSON.stringify(rs)); } } } catch (e) {}
 // the kinds of words (LEX_KINDS from words.js, tools/wordlists/kinds.txt), and the ones the game works out from how common and how long a word is
@@ -890,7 +893,43 @@ const LATER = [];
 function later(frames, fn) { LATER.push({ n: frames, s: S, fn }); }   // like setTimeout, but on game frames (holds while paused) and only for the run it was set in
 function laterTick() { for (let i = LATER.length - 1; i >= 0; i--) { const L = LATER[i]; if (L.s !== S) { LATER.splice(i, 1); continue; } if (--L.n <= 0) { LATER.splice(i, 1); L.fn(); } } }
 function resetFlow() { TL = null; LATER.length = 0; flyers = []; beams = []; busy = 0; pending = null; }
-function newRun() { resetFlow(); S = fresh("play"); log("On the air."); plStart(); startNight(); }
+/* ---- the saved run (Chris 2026-12-31: closing the game must not end the run; continue or restart). The run is written to
+   lexsig.save whenever it settles (runTick: the keys at rest, nothing in flight), from its first sent word on, so closing or losing
+   power at any moment costs at most the word on its way to the tower. While there is one, the title says CONTINUE and NEW RUN
+   instead of START. A lost run or a new one clears it. Leaving still counts the run as it stands (top ten, logbook, play data, all by
+   the run's id); going on with it opens the same run again, so its one line grows and nothing counts twice. Not kept: what's
+   moving. The melter resumes at the picker it came from, the swap screen too. #test- pages don't touch it, except #test-save. ---- */
+const SAVE_OFF = /^#test-(?!save)/.test(location.hash), SAVE_PHASES = ["play", "report", "shop", "upgrade"];
+let SAVED = null, saveSig = "";
+function saveOk(d) { return !!(d && d.v === 1 && d.S && SAVE_PHASES.includes(d.phase) && Array.isArray(d.grid) && d.grid.length === NN && d.grid.every(t => t && typeof t.ch === "string" && t.ch)
+    && Array.isArray(d.S.parts) && d.S.parts.every(id => PART[id]) && Array.isArray(d.shop) && d.S.night >= 1 && ["score", "total", "words", "retunes", "target"].every(k => Number.isFinite(d.S[k])) && d.run && d.run.id && Array.isArray(d.run.words) && Array.isArray(d.run.nights)); }
+try { const d = SAVE_OFF ? null : JSON.parse(localStorage.getItem("lexsig.save") || "null"); if (saveOk(d)) SAVED = d; } catch (e) {}
+function runForget() { SAVED = null; saveSig = ""; if (SAVE_OFF) return; try { localStorage.removeItem("lexsig.save"); } catch (e) {} }
+const runSettled = () => !!S && !HOW.on && !!PLAYLOG.run && S.sent > 0 && SAVE_PHASES.includes(S.phase) && (S.phase !== "play" || (!busy && !pending && !TL && !flyers.length && !S.ending && !S.powerOff && !S.blueSpread && !moving() && !S.grid.some(t => t.iceSoon || t.wait > 0)));
+function runKeep() { if (SAVE_OFF || !runSettled()) return;
+  const sig = [PLAYLOG.run.id, S.phase, S.night, S.words, S.retunes, S.score, S.total, S.tokens, S.picks, S.melt, S.parts.length, S.banned.length, S.nw.length, S.req ? S.req.text + (S.req.done ? 1 : 0) : "", S.phase === "play" ? S.grid.map(t => t.ch + (t.hot ? "h" : "") + (t.ice ? "i" : "") + (t.blue ? "b" : "")).join("") : shopChoices.map(c => c.id).join()].join("|");
+  if (sig === saveSig) return; saveSig = sig;
+  const { grid, path, log: lg, phase, ...rest } = S;
+  const d = { v: 1, phase, S: rest, reqIn: S.reqAt != null, grid: grid.map(t => ({ ch: t.ch, hot: !!t.hot, wild: !!t.wild, blue: !!t.blue, ice: !!t.ice })), log: lg.slice(-6).map(e => e.s), shop: phase === "shop" || phase === "report" ? shopChoices.map(c => c.id) : [], run: { ...PLAYLOG.run, end: "" } };
+  try { const s = JSON.stringify(d); localStorage.setItem("lexsig.save", s); SAVED = JSON.parse(s); } catch (e) {} }
+function runTick() { if (frame % 15 === 0) runKeep(); }
+addEventListener("pagehide", runKeep); addEventListener("visibilitychange", () => { if (document.hidden) runKeep(); });
+// (that word was already counted in the logbook when it was sent: take it back out, so sending it again counts it once)
+function runUncount(r) { const n = r.words.length; if (!(BOOK.cnt[r.id] > n)) return; BOOK.cnt[r.id] = n;
+  try { const o = JSON.parse(localStorage.getItem("lexsig.runs") || "[]").find(x => x && x.id === r.id); for (const x of (o && o.words || []).slice(n)) { const w = String(x.w || "").toLowerCase(), e = BOOK.w[w]; if (e && --e[0] <= 0) delete BOOK.w[w]; } } catch (e) {}
+  bookSave(); }
+function runResume() { const d = SAVED; if (!d) return start(); if (buildReady) return maybeReload(); Sound.ensure(); Sound.music(); Sound.home(); resetFlow(); iceFx = []; hopFx = []; blueMove = bluePop = lossPop = null; dialFlash = null;
+  const c = JSON.parse(JSON.stringify(d)); S = Object.assign(fresh(c.phase), c.S, { path: [], shown: c.S.score, ending: 0, powerOff: false, blueSpread: false, log: c.log.map(s => ({ s, n: s.length })) });
+  S.grid = c.grid.map((g, i) => Object.assign(newTile(), g, { iceT: -999, blueT: -999 }, S.phase === "play" ? { yOff: -(N - ((i / N) | 0)) * (L.th + L.gap) - 40 - (N - 1 - ((i / N) | 0)) * 8, wait: (i % N) * 3 } : {}));   // (the letters you left drop back in)
+  if (S.req) { S.reqAt = c.reqIn ? frame - 10000 : null; if (S.req.done) { S.req.doneT = frame - 999; S.reqNext = frame + 60; } }
+  // the same run goes on in the play log and the logbook: a word that was on its way when the game closed is back on the glass, so it's not in the log yet
+  PLAYLOG.run = c.run; PLAYLOG.last = Date.now(); runUncount(c.run); plSave();
+  INSPECT.on = false; KNOB.on = false; CARDF.on = false; REQZ.open = false; TOKM.open = TOKM.banish = false; swapNew = null; swapFocus = 0; shopFocus = 0; powerT = -1; nightCard = 0; nightHold = false;
+  shopChoices = c.shop.map(id => PART[id]).filter(Boolean); if ((S.phase === "shop" || S.phase === "report") && !shopChoices.length) makeOffers(false);
+  if (S.phase === "report") { REPORT.t = 0; reportSetup(); } if (S.phase === "upgrade") MELT.ut = 0;
+  if (S.phase === "play" && INTRO && !S.nw.length) { nightHold = true; introT = 0; nightCard = 16; }   // (a night not begun yet: its plaque again)
+  SC.shown = S.phase === "play" || S.phase === "report" ? (S.startTotal || 0) + S.score : S.total; Sound.lock(); log(`Back on the air: night ${S.night}.`); }
+function newRun() { runForget(); resetFlow(); S = fresh("play"); log("On the air."); plStart(); startNight(); }
 function startNight() { Sound.home();   /* (each night starts on the first station: Chris 2026-11-23) */
   S.ending = 0; S.score = 0; S.shown = 0; S.over = false; S.over2 = false; S.picks = 1; S.nw = []; S.startTotal = S.total; S.firstWord = true; S.target = targetFor(S.night); S.words = maxWords(); S.retunes = maxRetunes(); if (/-stn-/.test(location.hash)) S.retunes = Math.max(S.retunes, 5); S.path = [];
   if (S.carry > 0 && !HOW.on) { S.score = Math.min(S.carry, round5(S.target * CARRY_MAX)); log(`Overdrive carried over: ${S.score} already in the tube.`); } S.carry = 0;
@@ -1083,7 +1122,7 @@ function arrive() {
   else if (S.score >= S.target) { S.over = S.score >= S.target * OVERDRIVE;
     if (S.over) { overT = 1; shake = 8; Sound.full(); Sound.beacon(true); dialFlash = { text: "OVERDRIVE", t: 150, big: true }; log(`Overdrive! ${S.score} of ${S.target}.`); }
     S.ending = frame; busy++; later(S.over ? 138 : 102, () => { busy--; nightClear(); }); }
-  else if (S.words <= 0) { S.ending = frame; busy++; later(84, () => { busy--; nightLost(); }); }
+  else if (S.words <= 0) { runForget(); S.ending = frame; busy++; later(84, () => { busy--; nightLost(); }); }
   else log(`${S.target - S.score} to go, ${S.words} word${S.words === 1 ? "" : "s"} left.`);
 }
 function retune() { if (!canAct() || S.retunes <= 0) return; if (PLAYLOG.run && !HOW.on) PLAYLOG.run.retunes++; if (S.retunes > 1) log("Tuning knob spent."); S.retunes--; S.path = []; pathSound = 0;
@@ -1269,7 +1308,7 @@ function rtSet() { const ih = Math.round(14 * TK), kh = glyphCv("key", "N", C.in
     val: (s, x, y, al, col) => px("ink", s, x, y, col || C.inkRed, al), valW: (s) => textW(s, "ink") }; }
 // a leader between a label and its value: small dots in a row
 function rtLead(x0, x1, y) { if (x1 - x0 < 16) return; ctx.fillStyle = "rgba(90,50,20,.4)"; for (let x = x0 + 4; x < x1 - 4; x += 8) ctx.fillRect(Math.round(x), Math.round(y), 2, 2); }
-function reportSetup() { const a = loadScores(); REPORT.best = a.length ? a[0].s : 0; REPORT.open = false; REPORT.ok = 0; REPORT.s = REPORT.sT = 0; REPORT.ns = S.score + (S.bonus && S.bonus.owl ? S.bonus.owl.v : 0); }
+function reportSetup() { const a = loadScores(); const o = a.find(x => !PLAYLOG.run || x.id !== PLAYLOG.run.id); REPORT.best = o ? o.s : 0; REPORT.open = false; REPORT.ok = 0; REPORT.s = REPORT.sT = 0; REPORT.ns = S.score + (S.bonus && S.bonus.owl ? S.bonus.owl.v : 0); }
 function drawReport() {
   ++REPORT.t;   // (set up in nightClear, so a press before the first frame can't skip it: bug check 2026-11-16, it froze the game)
   const t = REPORT.t, T = reportTimes(), rows = S.nw || [], lamps = reportLamps(), F = FINE, kh = glyphCv("key", "N", C.ink).height, ih = Math.round(14 * TK), nW = rows.length, RT = rtSet(), lh = RT.lh;
@@ -1393,6 +1432,7 @@ function swapCancel() { S.phase = "shop"; swapNew = null; Sound.click(); }
 // the run score is all the signal beamed in a run; the best ten runs on this device are kept (lexsig.scores)
 function loadScores() { try { const a = JSON.parse(localStorage.getItem("lexsig.scores") || "[]"); return Array.isArray(a) ? a.filter(x => x && typeof x.s === "number") : []; } catch (e) { return []; } }
 function saveRun() { const a = loadScores(), run = { s: S.total, n: S.night - 1, w: S.best.word || "", p: S.best.pts || 0, d: Date.now(), id: PLAYLOG.run ? PLAYLOG.run.id : "" };
+  const was = run.id ? a.findIndex(x => x.id === run.id) : -1; if (was >= 0) run.s = Math.max(run.s, a.splice(was, 1)[0].s);   // (a run left and continued keeps its one line)
   a.push(run); a.sort((x, y) => y.s - x.s || y.n - x.n); const top = a.slice(0, 10); try { localStorage.setItem("lexsig.scores", JSON.stringify(top)); } catch (e) {}
   const i = top.indexOf(run); return i < 0 ? 0 : i + 1; }
 /* ---- the trade (Chris 2026-11-15): a lost night isn't the end while you have a stacked part (two or more copies in one slot).
@@ -1408,7 +1448,7 @@ function tradeConfirm(k) { const sl = partSlots()[k]; if (S.phase !== "trade" ||
   S.parts.splice(S.parts.lastIndexOf(sl.id), 1); plNight([]); plPick("trade:" + sl.id); if (PLAYLOG.run) PLAYLOG.run.trades = (PLAYLOG.run.trades || 0) + 1;
   log(`Traded: ${PART[sl.id].name}. Night ${S.night} pushed through.`); Sound.lock(); shake = 4; S.night += 1; knobA.L += 3; staticKick = .5; Sound.retune(); startNight(); }
 function tradeGiveUp() { if (S.phase === "trade") gameOver(); }
-function gameOver() { if (!LOSS || HOW.on) return overNow(); S.phase = "dying"; lossT = 0; beaconKill = 0; dialFlash = null; S.path = [];
+function gameOver() { if (!HOW.on) runForget(); if (!LOSS || HOW.on) return overNow(); S.phase = "dying"; lossT = 0; beaconKill = 0; dialFlash = null; S.path = [];
   lossOrd = [...Array(NN).keys()].sort(() => Math.random() - .5); lossCols = [...Array(N).keys()].sort(() => Math.random() - .5); log("Signal lost."); }
 const LOSS_LEN = [0, 200, 175, 190];
 function lossUpdate() { lossT++; const t = lossT;
@@ -1417,7 +1457,7 @@ function lossUpdate() { lossT++; const t = lossT;
   if (LOSS === 3) { lossCols.forEach((c, k) => { const t0 = 8 + k * 14; if (t === t0) { Sound.thud(1); shake = Math.max(shake, 2); } if (t >= t0) for (let r = 0; r < N; r++) { const g = S.grid[r * N + c]; if (!g) continue; if (t === t0) { g.vy = -2.2 - Math.random(); g.wait = 0; } g.vy += .5; g.yOff += g.vy; } }); if (t === 125) Sound.down(); }
   if (t >= LOSS_LEN[LOSS]) overNow(); }
 function lossSkip() { if (S.phase !== "dying") return false; overNow(); return true; }
-function overNow() {
+function overNow() { if (!HOW.on) runForget();
   S.phase = "over"; overT2 = 0; overSel = 0; Sound.over(); staticKick = .9; log("Dead air."); S.rank = S.total > 0 ? saveRun() : 0; plEnd("lost");
   try { const prev = JSON.parse(localStorage.getItem("lexsig-best") || "null"), cleared = S.night - 1;
     if (!prev || cleared > prev.nights || (cleared === prev.nights && S.total > prev.total)) localStorage.setItem("lexsig-best", JSON.stringify({ nights: cleared, total: S.total, word: S.best.word })); } catch (e) {}
@@ -1430,7 +1470,7 @@ let flyers = [], sparks = [], pops = [], beams = [], beaconFlash = 0, shake = 0,
 function burst(x, y, n, col) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = .8 + Math.random() * 2.6; sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, life: 1, d: .025 + Math.random() * .03, col }); } }
 function update() {
   if (PAUSE.on) return;   // paused: everything holds still
-  frame++; laterTick(); meltUpdate(); scoreUpdate();
+  frame++; laterTick(); runTick(); meltUpdate(); scoreUpdate();
   // a filled request: the stamped card shows for a moment, then the caller comes back with the next one (Chris 2026-11-16)
   if (S && S.phase === "play" && S.req && S.req.done && S.reqNext && frame >= S.reqNext && !busy) { S.req = makeReq(); S.req.nights = 1; S.reqAt = frame; S.reqNext = 0; REQZ.open = false; }
   const thudCols = new Set();
@@ -3374,10 +3414,14 @@ const TITLE_MENU = ["START", "HOW TO PLAY", "LOGBOOK"]; let titleSel = 0, titleH
 // HOW TO PLAY opens a second row of plates on the console: the short basics, or the full Service Manual (Chris 2026-11-18: the title
 // menu was getting cramped). The plates flip over like a station sign; B or a tap off the plates flips them back.
 const HOW_MENU = ["THE BASICS", "SERVICE MANUAL", "BACK"], TSUB = { on: false, t: -99, main: 1 };
-const titleItems = () => TSUB.on ? HOW_MENU : TITLE_MENU;
-function titleSub(on) { if (TSUB.on === on) return; TSUB.on = on; TSUB.t = frame; if (on) { TSUB.main = titleSel; titleSel = 0; } else titleSel = TSUB.main; titleSelL = -1; Sound.lock(); }
+// with a run saved, CONTINUE and NEW RUN stand where START was (Chris 2026-12-31); NEW RUN asks once, since it ends the saved run
+let titleSure = false;
+const titleItems = () => TSUB.on ? HOW_MENU : SAVED ? ["CONTINUE", "NEW RUN", ...TITLE_MENU.slice(1)] : TITLE_MENU;
+const titleLab = (m) => m === "NEW RUN" && titleSure ? "SURE?" : m === "HOW TO PLAY" && SAVED ? "HELP" : m;   // (four plates: HOW TO PLAY says HELP, or the words run into the rivets)
+const titleAt = (m) => Math.max(0, titleItems().indexOf(m));
+function titleSub(on) { titleSure = false; if (TSUB.on === on) return; TSUB.on = on; TSUB.t = frame; if (on) { TSUB.main = titleSel; titleSel = 0; } else titleSel = TSUB.main; titleSelL = -1; Sound.lock(); }
 function titleChoose(i) { if (TSUB.on) { const m = HOW_MENU[i]; if (m === "BACK") return titleSub(false); TSUB.on = false; titleSel = TSUB.main; if (m === "THE BASICS") howStart(); else manOpen("title"); return; }
-  const m = TITLE_MENU[i]; if (m === "HOW TO PLAY") return titleSub(true); if (m === "LOGBOOK") return manOpen("title", "log"); if (m === "UPDATE APP") { try { LexNative.installApp(); } catch (e) {} } else start(); }
+  const m = titleItems()[i]; if (m === "NEW RUN" && !titleSure) { titleSure = true; titleSel = i; titleTipX = null; Sound.click(); return; } titleSure = false; if (m === "CONTINUE") return runResume(); if (m === "HOW TO PLAY") return titleSub(true); if (m === "LOGBOOK") return manOpen("title", "log"); if (m === "UPDATE APP") { try { LexNative.installApp(); } catch (e) {} } else start(); }
 const titleGlass = { ready: false };
 /* Tips shown scrolling on the dial of the title screen, one at a time in random order. KEEP THIS LIST TRUE TO THE GAME: whenever a
    rule, number, control or part changes, fix the tips it touches, drop the ones that no longer hold and add tips for new things. */
@@ -3411,6 +3455,7 @@ const TIPS = [
   "PRESS {Y} OR TAP THE RIGHT KNOB TO RETUNE",
   "{X} SENDS THE WORD YOU HAVE SPELLED",
   "{START} PAUSES THE NIGHT",
+  "YOUR RUN SAVES ITSELF AS YOU PLAY. CLOSE THE GAME WHENEVER YOU LIKE AND CONTINUE FROM THE TITLE",
   "FINISH A NIGHT AT 1.5 TIMES ITS TARGET FOR OVERDRIVE: FOUR CARDS, AND A KEY GUARANTEED",
   "HIT TWICE THE TARGET FOR A DOUBLE OVERDRIVE: PICK TWO CARDS",
   "SIGNAL PAST THE TARGET CARRIES OVER: THE NEXT NIGHT STARTS WITH UP TO A QUARTER OF ITS TUBE LIT",
@@ -3469,8 +3514,8 @@ const TIPS = [
 ];
 let tipI = TIPS.findIndex(t => !/\b(CLICK|TAP)\b/.test(t));
 // every other message on the title dial is your high score (once you have one), the rest are tips
-let tipBest = false;
-const tipNow = () => tipBest && bestLine() ? bestLine() + "  *  BEAT IT" : btn(TIPS[tipI]);
+let tipBest = !!SAVED;   // (a saved run is the first thing the dial says)
+const tipNow = () => titleSure ? "THIS ENDS YOUR SAVED RUN. PRESS AGAIN TO START OVER" : tipBest && SAVED ? `YOUR RUN IS SAVED: NIGHT ${SAVED.S.night}, SCORE ${fmtNum(SAVED.S.total)}` : tipBest && bestLine() ? bestLine() + "  *  BEAT IT" : btn(TIPS[tipI]);
 // a tip has to fit what you're playing with: CLICK tips only on a computer, TAP tips only when tapping is how you play (Chris 2026-11-14)
 const tipFits = (t) => /\bCLICK/.test(t) ? INPUT === "keys" && !usingTouch : /\bTAP\b/.test(t) ? TAPW() : true;
 function nextTip() { tipBest = !tipBest; let k, g = 0; do k = (Math.random() * TIPS.length) | 0; while ((k === tipI || !tipFits(TIPS[k])) && g++ < 60); tipI = k; }
@@ -3721,14 +3766,14 @@ function drawConsoleMenu(a, top, hh, best, zx, zy, Z) {
   if (!TCAB) return; if (titleSel !== titleSelL) { titleSelL = titleSel; titleSelF = frame; } const M = titleItems(), n = M.length, flip = Math.min(1, (frame - TSUB.t) / 12), kh = glyphCv("key", "S", C.ink).height, ph = R("plate")[3];
   // the plates fill the cabinet's name panel: as wide as their words need, shrinking their padding (never the art) to fit
   const px0 = zx(TCAB.x), py0 = zy(TCAB.y), pw = TCAB.w * Z, phh = TCAB.h * Z; let pad = 40, gapF = 20, ws;
-  for (; pad >= 16; pad -= 4) { ws = M.map(m => Math.round(textW(m, "key") / FINE) + pad); if (ws.reduce((s, w) => s + w * FINE, 0) + gapF * (n - 1) <= pw - 24) break; }
+  for (; pad >= 16; pad -= 4) { ws = M.map(m => Math.round(textW(m === "NEW RUN" ? m : titleLab(m), "key") / FINE) + pad); if (ws.reduce((s, w) => s + w * FINE, 0) + gapF * (n - 1) <= pw - 24) break; }
   const tot = ws.reduce((s, w) => s + w * FINE, 0) + gapF * (n - 1); let x = Math.round(px0 + pw / 2 - tot / 2); const y = Math.round(py0 + phh / 2 - FX(ph) / 2);
   ctx.save(); ctx.globalAlpha = a;
   if (flip < 1) { const u = flip - 1, sy = Math.max(.04, 1 + 2.7 * u * u * u + 1.7 * u * u), cyM = y + FX(ph) / 2; ctx.translate(0, cyM); ctx.scale(1, sy); ctx.translate(0, -cyM); }   // (the plates flip in: squashed flat, springing open)
   M.forEach((m, i) => { const w = ws[i], on = i === titleSel, mx = x + FX(w) / 2;
     if (on) { ctx.save(); ctx.globalCompositeOperation = "lighter"; bloom(mx, y + FX(ph) / 2, FX(w) * .7, "255,190,80", .32 * (.8 + .2 * Math.sin(frame / 10))); ctx.restore(); }
     ctx.drawImage(pushPlateCv(w, on, frame - titleSelF), x, y + (on ? 2 : 0), FX(w), FX(ph));
-    ftext(m, mx, y + (on ? 2 : 0) + Math.round((FX(ph) - kh) / 2) - 1, "key", on ? "#2a1004" : C.ink, "c", { under: on ? "rgba(255,244,200,.7)" : C.brassHi, uy: 2 });
+    ftext(titleLab(m), mx, y + (on ? 2 : 0) + Math.round((FX(ph) - kh) / 2) - 1, "key", on ? "#2a1004" : C.ink, "c", { under: on ? "rgba(255,244,200,.7)" : C.brassHi, uy: 2 });
     titleHits.push({ x0: x, x1: x + FX(w), y0: y - 10, y1: y + FX(ph) + 10, i }); x += FX(w) + gapF; });
   ctx.restore();
 }   // (the high score scrolls on the radio's dial instead: over the drawers it looked out of place)
@@ -3852,7 +3897,7 @@ function pauseItems() {
     if (au) it.push(sure("app", "UPDATE APP (NEW VERSION)", () => { try { n.installApp(); } catch (e) {} }));
     it.push(sure("exit", "EXIT GAME", () => { try { n.quit(); } catch (e) {} }));
   }
-  it.push(sure("new", "NEW RUN", () => { pauseClose(); quitRun(); start(); }), sure("title", "QUIT TO TITLE", () => { pauseClose(); quitRun(); howExit(); titleSel = 0; }));
+  it.push(sure("new", "NEW RUN", () => { pauseClose(); quitRun(); start(); }), SAVED ? ["SAVE AND QUIT", () => { pauseClose(); runKeep(); quitRun(); howExit(); titleSel = 0; }] : sure("title", "QUIT TO TITLE", () => { pauseClose(); quitRun(); howExit(); titleSel = 0; }));   // (saved: nothing is lost, so it doesn't ask)
   return it; }
 // quitting (Chris 2026-11-23): a run counts once a night has been cleared; it goes in the top ten like any other (the run score only
 // ever goes up). Quitting on night 1 is a restart: its words still count in the logbook, the run doesn't.
@@ -3910,7 +3955,7 @@ function maybeReload() { if (buildReady) reloadBuild(); }
 function overToTitle() { howExit(); titleSel = 0; }
 function howExit() { HOW.on = false; Sound.home(); resetFlow(); S = fresh("title");   /* (back to the title: the original song again, Chris 2026-11-23) */
   fillGrid(false); S.grid.forEach(t => t.ch = " "); "LEXICONSIGNAL".split("").forEach((ch, k) => { S.grid[H5([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13][k])].ch = ch; });
-  titleT = 0; titleSkip = true; titleSel = 1; TSUB.on = false; flyers = []; beams = []; busy = 0; pending = null; Sound.click(); }
+  titleT = 0; titleSkip = true; TSUB.on = false; titleSure = false; titleSel = titleAt("HOW TO PLAY"); flyers = []; beams = []; busy = 0; pending = null; Sound.click(); }
 function howKey(k) { if (!HOW.on) return false;
   if (k === "a" || k === "right") { if (HOW.card < HOW_CARDS.length - 1) howGo(HOW.card + 1); else howExit(); }
   else if (k === "b" || k === "left") { if (HOW.card > 0) howGo(HOW.card - 1); else howExit(); }
@@ -4118,6 +4163,7 @@ const MAN_SECS = [
     ["p", "Your run score, in the bottom left corner, is every bit of signal you beamed plus every night's leftover bonus."],
     ["p", "When the lamps go dark before the tube is full, the radio powers down and the run ends. The sign-off log shows how the run went and the parts and keys you had (x2 for copies, LV for key levels). From there you can start again, go back to the title, or open the logbook."],
     ["p", "Your best ten runs on this device are kept in the LOGBOOK on the title menu, with every word you've ever sent, charts of your runs, and what kind of broadcaster your words say you are. It opens on your top runs and cards of your best numbers: open a card for the whole story, or the full logbook at the bottom for everything. A run you quit counts too once you've cleared a night; quitting on night 1 is a restart, so only its words are kept."],
+    ["p", "Your run saves itself as you play. Quit to the title or close the game, even in the middle of a night, and CONTINUE on the title picks it up where you left it, as the same run. NEW RUN starts over and ends the saved one."],
     ["note", "Every run builds a different radio. Try parts you've never fitted, and banish the ones that don't suit you."]] },
 ];
 /* ---- the Station Logbook (Chris 2026-11-23): the title menu's LOGBOOK (it took HIGH SCORES' place; the top ten is page 2) and the
@@ -4364,7 +4410,7 @@ function persLay(b, w, add, lh, gh, kh) { const k = b[0], rows = b[1];
   return false; }
 const manTitle = (i) => { const t = bookSecs()[i].t; return typeof t === "function" ? t() : t; };
 function manOpen(from, book, sec) { MAN.on = true; MAN.from = from || "title"; MAN.book = book || "manual"; MAN.sec = sec ?? -1; MAN.sel = Math.max(0, sec ?? 0); MAN.y = MAN.ty = 0; MAN.cache = null; MAN.selL = null; MAN.fsel = 0; MAN.via = null; Sound.paper(); }
-function manClose() { MAN.on = false; MAN.drag = null; Sound.click(); if (MAN.from === "pause") PAUSE.on = true; if (MAN.from === "title" && S.phase === "title") titleSel = Math.max(0, TITLE_MENU.indexOf(MAN.book === "log" ? "LOGBOOK" : "HOW TO PLAY")); }
+function manClose() { MAN.on = false; MAN.drag = null; Sound.click(); if (MAN.from === "pause") PAUSE.on = true; if (MAN.from === "title" && S.phase === "title") titleSel = titleAt(MAN.book === "log" ? "LOGBOOK" : "HOW TO PLAY"); }
 function manGo(i, via) { if (i < 0) { if (MAN.book === "log" && LOGFRONT && MAN.via !== -2) { MAN.sec = -1; MAN.selL = null; } else { MAN.sel = Math.max(0, MAN.sec); MAN.sec = MAN.book === "log" && LOGFRONT ? -2 : -1; } MAN.via = null; MAN.y = MAN.ty = 0; }
   else { MAN.via = via ?? (MAN.sec === -2 ? -2 : -1); MAN.sec = i; MAN.y = MAN.ty = 0; } MAN.cache = null; Sound.paper(); }
 function manScroll(d) { MAN.ty = Math.max(0, Math.min(MAN.max, MAN.ty + d)); }
@@ -5037,7 +5083,7 @@ function move(dx, dy) { const dk = dx < 0 ? "left" : dx > 0 ? "right" : dy < 0 ?
   if (S.phase === "report") { if (dy) reportScroll(dy); return; }
   if (S.phase === "dying") { lossSkip(); return; }
   if (S.phase === "over") { if (dx || dy) { overSel = (overSel + (dx || dy) + 3) % 3; Sound.click(); } return; }
-  if (S.phase === "title" && TS === 6 && (dy || dx)) { dy = dy || dx; if (titleBusy()) return; const nI = titleItems().length; titleSel = (titleSel + dy + nI) % nI; Sound.click(); return; }
+  if (S.phase === "title" && TS === 6 && (dy || dx)) { dy = dy || dx; if (titleBusy()) return; const nI = titleItems().length; titleSel = (titleSel + dy + nI) % nI; if (titleSure) { titleSure = false; titleTipX = null; } Sound.click(); return; }
   if (S.phase === "shop") { const n = shopChoices.length, pk = plateKinds().length;
     if (tokMenuKey(dk)) return;
     if (pk && dy) { shopFocus = dy > 0 ? (shopFocus >= n ? shopFocus : n) : Math.min(shopFocus, n - 1); Sound.click(); return; }   // down to the plates (reroll / banish, melt), up back to the cards
@@ -5061,7 +5107,7 @@ function start() { if (buildReady) return maybeReload(); Sound.ensure(); Sound.m
 // buttons (Chris 2026-11-12: a four-button game, Start pauses, Select doesn't mute): A pick / send, B back, X send the word, Y retune,
 // Start pause (and pick on menus), Select nothing (held: dev mode). Keyboard: Z/Space/Enter A, X/Backspace B, C/R retune (Y), V send (X), Esc/P pause.
 function pressA() { if (askKey("a")) return; if (devKey("a")) return; if (manKey("a")) return; if (TL && !PAUSE.on && tallySkip()) return; if (lossSkip()) return; if (pauseKey("a")) return; if (boardKey("a")) return; if (howKey("a")) return; if (inspectKey("a")) return; if (knobKey("a")) return; if (cardKey("a")) return; if (tokMenuKey("a")) return; Sound.ensure(); usingButtons = true; if (dismissCard()) return; if (titleBusy()) return; if (S.phase === "title") return titleChoose(TS === 6 ? titleSel : 0); if (S.phase === "over") return overChoose(); if (S.phase === "swap") return swapConfirm(swapFocus); if (S.phase === "trade") return tradeConfirm(swapFocus); if (S.phase === "report") return reportNext(); if (S.phase === "melt") return meltDone(); if (S.phase === "upgrade") return upgradeConfirm(swapFocus); if (S.phase === "shop") return choosePart(shopFocus); tapTile(S.cursor); }
-function pressB() { if (askKey("b")) return; if (devKey("b")) return; if (manKey("b")) return; if (lossSkip()) return; if (pauseKey("b")) return; if (boardKey("b")) return; if (howKey("b")) return; if (inspectKey("a")) return; if (knobKey("b")) return; if (cardKey("b")) return; if (tokMenuKey("b")) return; if (nightHold) return void dismissCard(); if (S.phase === "title" && TSUB.on) return titleSub(false); if (S.phase === "melt") return meltDone(); if (S.phase === "swap") return swapCancel(); if (S.phase === "trade") return tradeGiveUp(); if (S.phase === "play") back(); }
+function pressB() { if (askKey("b")) return; if (devKey("b")) return; if (manKey("b")) return; if (lossSkip()) return; if (pauseKey("b")) return; if (boardKey("b")) return; if (howKey("b")) return; if (inspectKey("a")) return; if (knobKey("b")) return; if (cardKey("b")) return; if (tokMenuKey("b")) return; if (nightHold) return void dismissCard(); if (S.phase === "title" && TSUB.on) return titleSub(false); if (S.phase === "title" && titleSure) { titleSure = false; titleTipX = null; return; } if (S.phase === "melt") return meltDone(); if (S.phase === "swap") return swapCancel(); if (S.phase === "trade") return tradeGiveUp(); if (S.phase === "play") back(); }
 function pressX() { if (ASK.on) return; if (devKey("x")) return; if (PAUSE.on || HOW.on || MAN.on) return; if (TL && tallySkip()) return; Sound.ensure(); if (dismissCard()) return; if (S.phase === "play" && S.path.length) send(); else pressA(); }
 function pressY() { if (ASK.on) return; if (devKey("y")) return; if (PAUSE.on || HOW.on || MAN.on) return; Sound.ensure(); if (dismissCard()) return; if (S.phase === "play") retune(); else if (S.phase === "report") reportToggle(); else if (S.phase === "shop" && REROLL_STYLE === 4 && !TOKM.banish) { if (TOKM.open) TOKM.open = false; else tokMenuOpen(); } }   // (Y opens the reroll / banish menu)
 function pressStart() { if (ASK.on) return; if (devKey("start")) return; if (manKey("start")) return; if (pauseKey("start")) return; if (boardKey("start")) return; if (howKey("start")) return; Sound.ensure(); if (titleBusy()) return; if (S.phase === "title") return titleChoose(TS === 6 ? titleSel : 0); if (S.phase === "over") return overChoose(); if (S.phase === "swap") return swapConfirm(swapFocus); if (S.phase === "trade") return tradeConfirm(swapFocus); if (S.phase === "report") return reportNext(); if (S.phase === "melt") return meltDone(); if (S.phase === "upgrade") return upgradeConfirm(swapFocus); if (S.phase === "shop") return choosePart(shopFocus); if (S.phase === "play") pauseOpen(); }
@@ -5099,7 +5145,7 @@ cv.addEventListener("pointerdown", (e) => {
   if (HOW.on) { howKey(p.x < W / 2 ? "b" : "a"); return; }
   if (lossSkip()) return;
   if (S.phase === "over") { const inR = (r) => r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h, k = OVERUI.findIndex(inR); if (k >= 0) { overSel = k; overChoose(); } else if (overT2 < OVER_READY) overT2 = OVER_READY; return; }
-  if (titleBusy()) return; if (S.phase === "title") { const fy = p.y * FINE, fx = p.x * FINE, hit = TS === 6 && titleHits.find(r => fy >= r.y0 && fy <= r.y1 && (r.x0 == null || (fx >= r.x0 && fx <= r.x1))); if (!hit && TSUB.on) return titleSub(false); titleChoose(hit ? hit.i : 0); return; } if (S.phase === "over") { overToTitle(); return; }
+  if (titleBusy()) return; if (S.phase === "title") { const fy = p.y * FINE, fx = p.x * FINE, hit = TS === 6 && titleHits.find(r => fy >= r.y0 && fy <= r.y1 && (r.x0 == null || (fx >= r.x0 && fx <= r.x1))); if (!hit && TSUB.on) return titleSub(false); if (!hit && titleSure) { titleSure = false; titleTipX = null; return; } titleChoose(hit ? hit.i : 0); return; } if (S.phase === "over") { overToTitle(); return; }
   if (S.phase === "play" && !REQZ.open && reqOpen() && REQZ.rect && !nightHold) { const fx = p.x * FINE, fy = p.y * FINE, r = REQZ.rect; if (fx >= r.x0 && fx <= r.x1 && fy >= r.y0 && fy <= r.y1) { reqZoom(true); return; } }
   if (S.phase === "swap") { const k = slotAt(p);
     if (k >= 0 && swapOk(partSlots()[k])) { if (swapFocus === k || usingTouch) swapConfirm(k); else swapFocus = k; }
