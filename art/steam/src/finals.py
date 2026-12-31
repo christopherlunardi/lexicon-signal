@@ -17,9 +17,45 @@ def put(im, frac, cx, cy):
     t = title(round(im.width * frac)); c = im.convert("RGBA"); c.alpha_composite(t, (round(im.width * cx - t.width / 2), round(im.height * cy - t.height / 2))); return c.convert("RGB")
 save(title(1280), "library_logo_1280.png", (1280, title(1280).height))
 
-head = put(rgb("header_no_title"), .38, .672, .45)
+# header and main capsule (Chris 2026-12-31): the radio slid left past its first letter column, the window a little right, a bigger title between
+def slide(name,k,y0,shift,wshift,tw,cy):
+    """k: scale against the header; the wall stays put, the radio slides left over it, the window slides right"""
+    im=rgb(name);a=np.asarray(im).astype(float);H,W,_=a.shape
+    r,g,b=a[...,0],a[...,1],a[...,2]
+    lim=int(470*k);edge=np.zeros(H,int)
+    for y in range(H):
+        v=np.nonzero((r[y,:lim]>85)|(r[y,:lim]-b[y,:lim]>45))[0];edge[y]=v.max()+1 if len(v) else 0
+    # steady the edge row to row
+    e2=np.array([int(np.median(edge[max(0,y-2):y+3])) for y in range(H)]);edge=np.maximum(e2,np.minimum(edge,e2+2))
+    mid=int(np.median(edge));edge=np.where(np.arange(H)>H//2,np.maximum(edge,mid),edge)
+    reg=a[int(30*k):int(300*k),int(470*k):int(800*k)]
+    c=[(np.abs(reg[:,p:]-reg[:,:-p]).mean(),p) for p in range(int(110*k),int(140*k))];P=min(c)[1]
+    wl=int(812*k);x=np.arange(W);src=x.copy()
+    lo=int(475*k);hi=int(795*k)
+    while (src<lo).any():src[src<lo]+=P
+    while (src>=hi).any():src[src>=hi]-=P
+    wall=a[:,src].copy()
+    s=round(shift*k);ws=round(wshift*k);yy,xx=np.mgrid[0:H,0:W]
+    ne=(edge-s)[:,None]
+    d=np.clip((xx-ne)/(38*k),0,1);wall*=(.6+.4*d)[...,None]
+    # window: frame from its left edge, sill sticks out further at the bottom
+    left=np.full(H,W)
+    for y in range(H):
+        v=np.nonzero((r[y,int(795*k):]>62))[0];left[y]=int(795*k)+v.min()-1 if len(v) else W
+    med=int(np.median(left));
+    left=np.where(np.arange(H)<int((385)*k+y0),np.minimum(left,med),left)
+    left=np.array([int(np.median(left[max(0,y-2):y+3])) for y in range(H)])
+    Y=np.arange(H);u=(Y>int(385*k+y0))&(Y<int(414*k+y0));left=np.where(u,np.minimum(left,int(811*k)),left)
+    nl=(left+ws)[:,None];d=np.clip((nl-xx)/(26*k),0,1);wall*=(.65+.35*d)[...,None]
+    out=wall
+    sl=np.zeros_like(a);sl[:,:W-s]=a[:,s:];m=xx<ne;out[m]=sl[m]
+    sr=np.zeros_like(a);sr[:,ws:]=a[:,:W-ws];m=xx>=nl;out[m]=sr[m]
+    o=Image.fromarray(out.clip(0,255).astype('uint8'))
+    e=int(np.median(edge))-s;w0=med+ws;w=round(tw*k);t=title(w)
+    o.paste(t,(round((e+w0)/2-w/2),round(H*cy-t.height/2)),t);return o
+head = slide("header_no_title", 1, 0, 58, 22, 448, .47)
 save(head, "header_capsule_920x430.png", (920, 430)); save(head, "library_header_920x430.png", (920, 430))
-save(put(rgb("main_no_title"), .38, .672, .45), "main_capsule_1232x706.png", (1232, 706))
+save(slide("main_no_title", 1232 / 920, 64, 58, 22, 448, .46), "main_capsule_1232x706.png", (1232, 706))
 save(rgb("small"), "small_capsule_462x174.png", (462, 174))
 save(put(rgb("vertical_no_title"), .76, .5, .83), "vertical_capsule_748x896.png", (748, 896))
 save(put(rgb("library_no_title"), .76, .5, .372), "library_capsule_600x900.png", (600, 900))
